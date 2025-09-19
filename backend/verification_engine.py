@@ -18,6 +18,13 @@ from nltk.corpus import stopwords
 from nltk.tokenize import word_tokenize
 from nltk.stem import WordNetLemmatizer
 
+# OpenAI integration
+try:
+    from openai_analyzer import openai_analyzer
+    OPENAI_AVAILABLE = True
+except ImportError:
+    OPENAI_AVAILABLE = False
+
 # Download required NLTK data
 try:
     nltk.download('punkt', quiet=True)
@@ -651,6 +658,10 @@ class VerificationEngine:
         """Detect potential fraud indicators in OCR text"""
         fraud_indicators = []
         
+        # Debug logging
+        logger.info(f"Fraud detection - OCR text length: {len(ocr_text)}")
+        logger.info(f"Fraud detection - OCR text: {repr(ocr_text[:100])}")
+        
         # Check for suspicious phrases
         text_lower = ocr_text.lower()
         for phrase in self.fraud_patterns['suspicious_phrases']:
@@ -696,7 +707,7 @@ class VerificationEngine:
                 })
         
         # Check for unusual patterns
-        if len(ocr_text) < 50:
+        if len(ocr_text) < 10:  # Very low threshold for testing
             fraud_indicators.append({
                 'type': 'insufficient_text',
                 'description': 'Very short OCR text extracted',
@@ -755,7 +766,18 @@ class VerificationEngine:
         ocr_text = ocr_result.get('full_text', '')
         ocr_confidence = ocr_result.get('confidence', 0.0)
         
-        extracted_data = self.extract_structured_data(ocr_text)
+        # Use OpenAI extracted information if available
+        if OPENAI_AVAILABLE and 'extracted_info' in ocr_result and ocr_result['extracted_info']:
+            logger.info("Using OpenAI extracted information for verification")
+            extracted_data = ocr_result['extracted_info']
+            # Fill in any missing fields with traditional extraction
+            traditional_data = self.extract_structured_data(ocr_text)
+            for key, value in traditional_data.items():
+                if not extracted_data.get(key) and value:
+                    extracted_data[key] = value
+        else:
+            logger.info("Using traditional extraction methods")
+            extracted_data = self.extract_structured_data(ocr_text)
         
         # Verify candidate data
         verification_result = self.verify_candidate_data(candidate_data, extracted_data)

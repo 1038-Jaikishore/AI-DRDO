@@ -21,56 +21,57 @@ wheels/
 *.egg
 MANIFEST
 
-# Virtual environments
+# Virtual Environment
 venv/
 env/
 ENV/
-env.bak/
-venv.bak/
-
-# Node.js
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.npm
-.yarn-integrity
-
-# React build
-build/
-dist/
-
-# Database files
-*.db
-*.sqlite
-*.sqlite3
-
-# Upload files (keep structure but not content)
-backend/uploads/*
-!backend/uploads/.gitkeep
-
-# Environment variables
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
-*~
 
 # OS
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# React
+build/
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Uploads
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Test files with API keys
+*_test.py
+debug_*.py
+simple_*.py
+check_*.py
+trigger_*.py
+show_*.py
+demo_*.py
+test_*.py
+
+# Environment variables
+.env
+.env.local
+.env.production
 
 # Logs
 *.log
@@ -79,10 +80,3 @@ logs/
 # Temporary files
 *.tmp
 *.temp
-temp/
-tmp/
-
-# Test files (keep some, exclude others)
-test_*.py
-demo_*.py
-simple_test.py

@@ -70,12 +70,26 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
 
   const handleViewCandidate = async (candidateId) => {
     try {
-      const response = await fetch(`http://localhost:5001/api/candidates/${candidateId}`);
-      if (!response.ok) {
+      // Fetch both candidate details and verification summary
+      const [candidateResponse, verificationResponse] = await Promise.all([
+        fetch(`http://localhost:5001/api/candidates/${candidateId}`),
+        fetch(`http://localhost:5001/api/candidates/${candidateId}/verification-summary`)
+      ]);
+      
+      if (!candidateResponse.ok || !verificationResponse.ok) {
         throw new Error('Failed to fetch candidate details');
       }
-      const data = await response.json();
-      setSelectedCandidate(data);
+      
+      const candidateData = await candidateResponse.json();
+      const verificationData = await verificationResponse.json();
+      
+      // Combine the data
+      const combinedData = {
+        ...candidateData,
+        verification_summary: verificationData
+      };
+      
+      setSelectedCandidate(combinedData);
       setDialogOpen(true);
     } catch (err) {
       setError(err.message);
@@ -272,8 +286,9 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
       <Dialog
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        maxWidth="md"
+        maxWidth="lg"
         fullWidth
+        fullScreen={false}
       >
         <DialogTitle>
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -284,6 +299,7 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
         <DialogContent>
           {selectedCandidate && (
             <Grid container spacing={3}>
+              {/* Personal Information */}
               <Grid item xs={12} md={6}>
                 <Card variant="outlined">
                   <CardContent>
@@ -318,6 +334,17 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
                         </Typography>
                       </Box>
                     )}
+                    {selectedCandidate.aadhar_id && (
+                      <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                          Aadhar ID
+                        </Typography>
+                        <Typography variant="body1" sx={{ display: 'flex', alignItems: 'center' }}>
+                          <Badge sx={{ mr: 1, fontSize: 16, color: 'action.active' }} />
+                          {selectedCandidate.aadhar_id}
+                        </Typography>
+                      </Box>
+                    )}
                     {selectedCandidate.roll_number && (
                       <Box sx={{ mb: 2 }}>
                         <Typography variant="subtitle2" color="text.secondary">
@@ -329,6 +356,62 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
                         </Typography>
                       </Box>
                     )}
+                    {selectedCandidate.caste && (
+                      <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                          Caste
+                        </Typography>
+                        <Typography variant="body1">
+                          {selectedCandidate.caste}
+                        </Typography>
+                      </Box>
+                    )}
+                    {selectedCandidate.gate_score && (
+                      <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                          GATE Score
+                        </Typography>
+                        <Typography variant="body1">
+                          {selectedCandidate.gate_score}
+                        </Typography>
+                      </Box>
+                    )}
+                    {selectedCandidate.tenth_mark && (
+                      <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                          10th Marks
+                        </Typography>
+                        <Typography variant="body1">
+                          {selectedCandidate.tenth_mark}%
+                        </Typography>
+                      </Box>
+                    )}
+                    {selectedCandidate.twelfth_mark && (
+                      <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                          12th Marks
+                        </Typography>
+                        <Typography variant="body1">
+                          {selectedCandidate.twelfth_mark}%
+                        </Typography>
+                      </Box>
+                    )}
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        PWD Certificate
+                      </Typography>
+                      <Typography variant="body1">
+                        {selectedCandidate.pwd_certificate ? 'Yes' : 'No'}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        EWS Certificate
+                      </Typography>
+                      <Typography variant="body1">
+                        {selectedCandidate.ews_certificate ? 'Yes' : 'No'}
+                      </Typography>
+                    </Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="subtitle2" color="text.secondary">
                         Created Date
@@ -341,13 +424,62 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
                   </CardContent>
                 </Card>
               </Grid>
+
+              {/* Verification Status */}
               <Grid item xs={12} md={6}>
                 <Card variant="outlined">
                   <CardContent>
                     <Typography variant="h6" gutterBottom>
-                      Documents ({selectedCandidate.documents.length})
+                      Verification Status
                     </Typography>
-                    {selectedCandidate.documents.length === 0 ? (
+                    {selectedCandidate.verification_summary ? (
+                      <Box>
+                        <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                          <Typography variant="subtitle2" color="text.secondary">
+                            Overall Status:
+                          </Typography>
+                          <Chip
+                            label={selectedCandidate.verification_summary.overall_status?.toUpperCase() || 'PENDING'}
+                            color={
+                              selectedCandidate.verification_summary.overall_status === 'verified' ? 'success' :
+                              selectedCandidate.verification_summary.overall_status === 'partial_match' ? 'warning' :
+                              selectedCandidate.verification_summary.overall_status === 'failed' ? 'error' : 'default'
+                            }
+                            size="small"
+                          />
+                        </Box>
+                        <Box sx={{ mb: 2 }}>
+                          <Typography variant="subtitle2" color="text.secondary">
+                            Confidence Score
+                          </Typography>
+                          <Typography variant="body1">
+                            {(selectedCandidate.verification_summary.confidence_score * 100).toFixed(1)}%
+                          </Typography>
+                        </Box>
+                        <Box sx={{ mb: 2 }}>
+                          <Typography variant="subtitle2" color="text.secondary">
+                            Documents Processed
+                          </Typography>
+                          <Typography variant="body1">
+                            {selectedCandidate.verification_summary.total_documents}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        Verification in progress...
+                      </Typography>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Documents */}
+                <Card variant="outlined" sx={{ mt: 2 }}>
+                  <CardContent>
+                    <Typography variant="h6" gutterBottom>
+                      Documents ({selectedCandidate.documents?.length || 0})
+                    </Typography>
+                    {!selectedCandidate.documents || selectedCandidate.documents.length === 0 ? (
                       <Typography variant="body2" color="text.secondary">
                         No documents uploaded yet
                       </Typography>
@@ -371,6 +503,82 @@ const CandidateList = ({ onBack, onViewFeedback }) => {
                   </CardContent>
                 </Card>
               </Grid>
+
+              {/* Verification Details */}
+              {selectedCandidate.verification_summary?.documents && selectedCandidate.verification_summary.documents.length > 0 && (
+                <Grid item xs={12}>
+                  <Card variant="outlined">
+                    <CardContent>
+                      <Typography variant="h6" gutterBottom>
+                        Document Verification Details
+                      </Typography>
+                      {selectedCandidate.verification_summary.documents.map((doc, index) => (
+                        <Box key={index} sx={{ mb: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                          <Typography variant="subtitle1" gutterBottom>
+                            📄 {doc.original_filename}
+                          </Typography>
+                          {doc.verification_result && (
+                            <Box>
+                              <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                                <Typography variant="subtitle2" color="text.secondary">
+                                  Status:
+                                </Typography>
+                                <Chip
+                                  label={doc.verification_result.overall_status?.toUpperCase() || 'UNKNOWN'}
+                                  color={
+                                    doc.verification_result.overall_status === 'verified' ? 'success' :
+                                    doc.verification_result.overall_status === 'partial_match' ? 'warning' :
+                                    doc.verification_result.overall_status === 'failed' ? 'error' : 'default'
+                                  }
+                                  size="small"
+                                />
+                                <Typography variant="body2" color="text.secondary">
+                                  Confidence: {(doc.verification_result.confidence_score * 100).toFixed(1)}%
+                                </Typography>
+                              </Box>
+                              {doc.verification_result.verification_details && (
+                                <Box>
+                                  <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                                    Field Verification:
+                                  </Typography>
+                                  {Object.entries(doc.verification_result.verification_details).map(([field, details]) => (
+                                    details && typeof details === 'object' && (
+                                      <Box key={field} sx={{ mb: 1, p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                                          <Typography variant="body2" sx={{ fontWeight: 500, minWidth: 120 }}>
+                                            {field.replace('_', ' ').toUpperCase()}:
+                                          </Typography>
+                                          <Chip
+                                            label={details.status?.toUpperCase() || 'UNKNOWN'}
+                                            color={
+                                              details.status === 'match' ? 'success' :
+                                              details.status === 'mismatch' ? 'error' : 'warning'
+                                            }
+                                            size="small"
+                                          />
+                                          <Typography variant="caption" color="text.secondary">
+                                            ({(details.similarity * 100).toFixed(1)}% similar)
+                                          </Typography>
+                                        </Box>
+                                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                          You entered: <strong>{details.candidate}</strong>
+                                        </Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                          Document shows: <strong>{details.ocr_extracted}</strong>
+                                        </Typography>
+                                      </Box>
+                                    )
+                                  ))}
+                                </Box>
+                              )}
+                            </Box>
+                          )}
+                        </Box>
+                      ))}
+                    </CardContent>
+                  </Card>
+                </Grid>
+              )}
             </Grid>
           )}
         </DialogContent>

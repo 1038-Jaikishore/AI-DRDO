@@ -23,6 +23,13 @@ try:
 except ImportError:
     PDF_AVAILABLE = False
 
+# OpenAI integration
+try:
+    from openai_analyzer import openai_analyzer
+    OPENAI_AVAILABLE = True
+except ImportError:
+    OPENAI_AVAILABLE = False
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -44,8 +51,7 @@ class OCREngine:
             from paddleocr import PaddleOCR
             self.engines['paddleocr'] = PaddleOCR(
                 use_angle_cls=True, 
-                lang='en',
-                show_log=False
+                lang='en'
             )
             logger.info("✅ PaddleOCR initialized successfully")
         except Exception as e:
@@ -271,6 +277,7 @@ class OCREngine:
                     return {
                         'success': True,
                         'text': direct_text,
+                        'full_text': direct_text,  # Add full_text for OpenAI compatibility
                         'confidence': 0.9,
                         'pages': [{'page': 1, 'text': direct_text, 'confidence': 0.9}],
                         'timestamp': datetime.now().isoformat()
@@ -310,6 +317,7 @@ class OCREngine:
             return {
                 'success': True,
                 'text': '\n\n'.join(all_text),
+                'full_text': '\n\n'.join(all_text),  # Add full_text for OpenAI compatibility
                 'confidence': avg_confidence,
                 'pages': page_results,
                 'timestamp': datetime.now().isoformat()
@@ -369,6 +377,52 @@ class OCREngine:
                 'confidence': 0.0,
                 'success': False
             }
+    
+    def enhance_with_openai(self, ocr_result: Dict, document_type: str = "general") -> Dict:
+        """
+        Enhance OCR results using OpenAI analysis
+        
+        Args:
+            ocr_result: Original OCR result dictionary
+            document_type: Type of document for better analysis
+        
+        Returns:
+            Enhanced OCR result with OpenAI analysis
+        """
+        if not OPENAI_AVAILABLE or not openai_analyzer.is_available():
+            logger.warning("OpenAI not available, returning original OCR result")
+            return ocr_result
+        
+        try:
+            # Get the original text
+            original_text = ocr_result.get('full_text', '')
+            if not original_text:
+                logger.warning("No text found in OCR result for OpenAI analysis")
+                return ocr_result
+            
+            # Analyze with OpenAI
+            logger.info("🔍 Analyzing OCR text with OpenAI...")
+            analysis_result = openai_analyzer.clean_and_analyze_text(original_text, document_type)
+            
+            # Enhance the OCR result
+            enhanced_result = ocr_result.copy()
+            enhanced_result['openai_analysis'] = analysis_result
+            enhanced_result['enhanced_text'] = analysis_result.get('cleaned_text', original_text)
+            enhanced_result['extracted_info'] = analysis_result.get('extracted_info', {})
+            enhanced_result['openai_confidence'] = analysis_result.get('confidence', 0.5)
+            enhanced_result['analysis_status'] = analysis_result.get('analysis_status', 'unknown')
+            
+            # Update confidence score
+            original_confidence = ocr_result.get('confidence', 0.5)
+            openai_confidence = analysis_result.get('confidence', 0.5)
+            enhanced_result['confidence'] = max(original_confidence, openai_confidence)
+            
+            logger.info(f"✅ OpenAI analysis completed with confidence: {openai_confidence:.2f}")
+            return enhanced_result
+            
+        except Exception as e:
+            logger.error(f"OpenAI enhancement failed: {e}")
+            return ocr_result
 
 class TextNormalizer:
     """

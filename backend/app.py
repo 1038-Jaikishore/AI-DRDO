@@ -145,6 +145,25 @@ def process_document_ocr(document_id, file_path, file_type, candidate_id):
                 'timestamp': datetime.now().isoformat()
             }
         
+        # Enhance OCR result with OpenAI if successful
+        if ocr_result.get('success', False):
+            # Determine document type for better analysis
+            document_type = "aadhar" if "aadhar" in file_path.lower() else "general"
+            
+            # Debug: Check if method exists and log file path
+            print(f"🔍 DEBUG: file_path = {file_path}")
+            print(f"🔍 DEBUG: document_type = {document_type}")
+            print(f"🔍 DEBUG: ocr_result success = {ocr_result.get('success')}")
+            
+            if hasattr(ocr_engine, 'enhance_with_openai'):
+                print(f"✅ enhance_with_openai method found in backend!")
+                # Enhance with OpenAI
+                ocr_result = ocr_engine.enhance_with_openai(ocr_result, document_type)
+                print(f"✅ OpenAI enhancement completed!")
+            else:
+                print(f"❌ enhance_with_openai method NOT found in backend!")
+                print(f"Available methods: {[m for m in dir(ocr_engine) if not m.startswith('_')]}")
+        
         # Update database with OCR result
         conn = sqlite3.connect(DATABASE)
         cursor = conn.cursor()
@@ -204,7 +223,7 @@ def process_document_verification(document_id, candidate_id):
         # Get candidate data
         conn = sqlite3.connect(DATABASE)
         cursor = conn.cursor()
-        cursor.execute('SELECT name, email, phone, roll_number FROM candidates WHERE id = ?', (candidate_id,))
+        cursor.execute('SELECT name, email, phone, roll_number, aadhar_id, caste, gate_score, tenth_mark, twelfth_mark, pwd_certificate, ews_certificate FROM candidates WHERE id = ?', (candidate_id,))
         candidate = cursor.fetchone()
         
         if not candidate:
@@ -239,7 +258,14 @@ def process_document_verification(document_id, candidate_id):
             'name': candidate[0],
             'email': candidate[1],
             'phone': candidate[2],
-            'roll_number': candidate[3]
+            'roll_number': candidate[3],
+            'aadhar_id': candidate[4],
+            'caste': candidate[5],
+            'gate_score': candidate[6],
+            'tenth_mark': candidate[7],
+            'twelfth_mark': candidate[8],
+            'pwd_certificate': candidate[9],
+            'ews_certificate': candidate[10]
         }
         
         # Parse OCR result
@@ -792,8 +818,12 @@ def get_candidate_verification_summary(candidate_id):
         conn = sqlite3.connect(DATABASE)
         cursor = conn.cursor()
         
-        # Get candidate info
-        cursor.execute('SELECT name, email FROM candidates WHERE id = ?', (candidate_id,))
+        # Get candidate info with all fields
+        cursor.execute('''
+            SELECT name, email, aadhar_id, phone, roll_number, caste, gate_score, 
+                   tenth_mark, twelfth_mark, pwd_certificate, ews_certificate
+            FROM candidates WHERE id = ?
+        ''', (candidate_id,))
         candidate = cursor.fetchone()
         
         if not candidate:
@@ -803,7 +833,7 @@ def get_candidate_verification_summary(candidate_id):
         # Get documents with verification status
         cursor.execute('''
             SELECT id, original_filename, file_type, verification_status, 
-                   verification_result, verification_timestamp
+                   verification_result, verification_timestamp, ocr_result
             FROM documents 
             WHERE candidate_id = ?
             ORDER BY upload_timestamp DESC
@@ -812,11 +842,25 @@ def get_candidate_verification_summary(candidate_id):
         documents = cursor.fetchall()
         conn.close()
         
+        # Process candidate data
+        candidate_data = {
+            "name": candidate[0],
+            "email": candidate[1],
+            "aadhar_id": candidate[2],
+            "phone": candidate[3],
+            "roll_number": candidate[4],
+            "caste": candidate[5],
+            "gate_score": candidate[6],
+            "tenth_mark": candidate[7],
+            "twelfth_mark": candidate[8],
+            "pwd_certificate": bool(candidate[9]) if candidate[9] is not None else False,
+            "ews_certificate": bool(candidate[10]) if candidate[10] is not None else False
+        }
+        
         # Process verification results
         verification_summary = {
             "candidate_id": candidate_id,
-            "candidate_name": candidate[0],
-            "candidate_email": candidate[1],
+            "candidate_data": candidate_data,
             "total_documents": len(documents),
             "verification_status_counts": {
                 "pending": 0,
@@ -840,18 +884,36 @@ def get_candidate_verification_summary(candidate_id):
         fraud_indicators = []
         
         for doc in documents:
-            doc_id, filename, file_type, verification_status, verification_result, verification_timestamp = doc
+            doc_id, filename, file_type, verification_status, verification_result, verification_timestamp, ocr_result = doc
             
             verification_summary["verification_status_counts"][verification_status] += 1
             
             doc_info = {
                 "document_id": doc_id,
                 "filename": filename,
+                "original_filename": filename,
                 "file_type": file_type,
                 "verification_status": verification_status,
                 "verification_timestamp": verification_timestamp
             }
             
+            # Process OCR result
+            if ocr_result:
+                try:
+                    ocr_data = json.loads(ocr_result)
+                    doc_info["ocr_data"] = {
+                        "extracted_text": ocr_data.get('text', ''),
+                        "full_text": ocr_data.get('full_text', ''),
+                        "confidence": ocr_data.get('confidence', 0),
+                        "openai_enhanced": 'openai_analysis' in ocr_data,
+                        "extracted_info": ocr_data.get('extracted_info', {})
+                    }
+                except:
+                    doc_info["ocr_data"] = None
+            else:
+                doc_info["ocr_data"] = None
+            
+            # Process verification result
             if verification_result:
                 verification_data = json.loads(verification_result)
                 doc_info["verification_result"] = verification_data
@@ -873,10 +935,26 @@ def get_candidate_verification_summary(candidate_id):
             
             verification_summary["documents"].append(doc_info)
         
-        # Calculate overall risk score
+        # Calculate overall confidence score
         if confidence_count > 0:
             avg_confidence = total_confidence / confidence_count
+            verification_summary["confidence_score"] = avg_confidence
             verification_summary["overall_risk_score"] = 1.0 - avg_confidence
+        else:
+            verification_summary["confidence_score"] = 0.0
+            verification_summary["overall_risk_score"] = 1.0
+        
+        # Determine overall status
+        if verification_summary["verification_results"]["verified"] > 0:
+            verification_summary["overall_status"] = "verified"
+        elif verification_summary["verification_results"]["partial_match"] > 0:
+            verification_summary["overall_status"] = "partial_match"
+        elif verification_summary["verification_results"]["needs_review"] > 0:
+            verification_summary["overall_status"] = "needs_review"
+        elif verification_summary["verification_results"]["failed"] > 0:
+            verification_summary["overall_status"] = "failed"
+        else:
+            verification_summary["overall_status"] = "pending"
         
         # Process fraud indicators
         verification_summary["fraud_indicators"] = fraud_indicators
